@@ -11,9 +11,21 @@ Built from the
 
 ## Results
 
-_Coming soon: a table from `compare.py` after the same five-minute script on each transport._
+20 robot calls per transport (100 lines each) on December 20, 2026, from one AWS c7i.large
+(2 vCPU) in ca-central-1, with LiveKit Inference models (`deepgram/nova-3`,
+`openai/gpt-4.1-mini`, `cartesia/sonic-3`) and the caller on a laptop in Toronto.
 
-Recording: _coming soon_
+| Transport | Heard p50 | Heard p95 | Answered | Lost packets | Late frames | CPU s per call min | Peak MB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LiveKit Cloud | 0.80 s | 1.36 s | 100/100 | not reported | not reported | 11.7 | 2,920 |
+| Cloudflare, WebSocket adapters | 1.44 s | 1.96 s | 100/100 | 0 | 0 | 6.8 | 970 |
+| Cloudflare, WebRTC | 1.22 s | 1.77 s | 100/100 | 0 | 3 | 9.3 | 1,010 |
+
+"Heard" runs from the end of the robot's line to the first agent audio it hears. The
+Cloudflare robot listens through Chrome and the LiveKit one through the LiveKit Python SDK, so
+the two Cloudflare rows compare fairly with each other and LiveKit's only roughly. Every call,
+the server's CPU and memory, and the method are in
+[`results/2026-12-20-aws-ca-central-1`](results/2026-12-20-aws-ca-central-1/).
 
 ## Run it
 
@@ -69,7 +81,16 @@ In the simple mode above (`agent.py` plus `compare.py`):
 
 ## What I learnt
 
-_To fill in after the runs._
+- The transport changes the wait less than the models do, but it shows: on Cloudflare,
+  WebRTC answered about 0.2 s sooner than the WebSocket adapters (1.22 s against 1.44 s at
+  the median).
+- The WebSocket adapters used the least agent CPU (6.8 s per call minute, against 9.3 for
+  WebRTC and 11.7 for LiveKit's agent server). That is aiortc's cost on one side, and
+  LiveKit's ready job processes on the other.
+- Nothing was lost: every line was answered on every transport, with no lost packets.
+- Measure where the user listens. The robot hears through a real client, so its numbers
+  include the network and the client's jitter buffer, which `e2e_latency` inside the agent
+  does not.
 
 ## License
 
