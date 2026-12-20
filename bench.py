@@ -55,6 +55,8 @@ CSV_FIELDS = [
     "cpu_s_per_min",
     "rss_peak_mb",
     "error",
+    "t_start",
+    "t_end",
 ]
 PHONE_PREFIXES = ("CF_SIP_", "DAILY_PHONE_", "TWILIO_")
 NEEDS = {

@@ -62,7 +62,9 @@ def main() -> None:
         if m.exists():
             pts = [p for p in series(m) if t0 <= p[0] <= t1]
             if len(pts) >= 2:
-                cpu = pts[-1][1] - pts[0][1]
+                # a LiveKit job process exits at the end of its call and takes its CPU out of
+                # the running total, so use the highest total seen in the window
+                cpu = max(p[1] for p in pts) - pts[0][1]
                 mins = (pts[-1][0] - pts[0][0]) / 60
                 r["cpu_s"] = f"{cpu:.2f}"
                 r["cpu_s_per_min"] = f"{cpu / mins:.2f}" if mins else ""
