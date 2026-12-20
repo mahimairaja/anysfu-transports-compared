@@ -80,8 +80,33 @@ async def call_livekit(robot: Robot, *, agent_name: str = "") -> Result:
             await lk.aclose()
 
 
+_daily_ready = False
+
+
+def daily_init() -> None:
+    """daily-python needs Daily.init() once per process before any CallClient."""
+    global _daily_ready
+    if not _daily_ready:
+        from daily import Daily
+
+        Daily.init()
+        _daily_ready = True
+
+
+def daily_deinit() -> None:
+    """Call once at the end, after every CallClient is released."""
+    global _daily_ready
+    if _daily_ready:
+        from daily import Daily
+
+        Daily.deinit()
+        _daily_ready = False
+
+
 async def call_daily(robot: Robot, *, room_url: str, token: str) -> Result:
     from daily import CallClient, CustomAudioSource, CustomAudioTrack, EventHandler
+
+    daily_init()
 
     loop = asyncio.get_running_loop()
     joined: asyncio.Future[Any] = loop.create_future()
@@ -167,6 +192,9 @@ CLOUDFLARE_INIT = """
 (() => {
   const ctx = new AudioContext({ sampleRate: %(rate)d });
   const dest = ctx.createMediaStreamDestination();
+  // a real mic is never digitally silent: a faint hum keeps RTP flowing, far below speech
+  const hum = ctx.createOscillator(); const humGain = ctx.createGain();
+  humGain.gain.value = 0.0005; hum.connect(humGain).connect(dest); hum.start();
   window.__robotCtx = ctx;
   navigator.mediaDevices.getUserMedia = async () => { await ctx.resume(); return dest.stream; };
   window.__robotPlay = (b64) => new Promise((resolve) => {
@@ -231,6 +259,22 @@ async def call_cloudflare(robot: Robot, *, page_url: str) -> Result:
                 "performance.now() / 1000"
             )  # the user clicks Start
             await page.click("#start")
+            try:
+                await page.wait_for_function(
+                    "!document.querySelector('#stop').disabled"
+                    " || /error:/.test((document.querySelector('#log') || {}).innerText || '')",
+                    timeout=30000,
+                )
+            except Exception:  # noqa: BLE001
+                return Result(error="call did not start", missed=len(robot.lines))
+            log = await page.evaluate(
+                "(document.querySelector('#log') || {}).innerText || ''"
+            )
+            if "error:" in log:
+                return Result(
+                    error=log.split("error:", 1)[1].strip()[:200],
+                    missed=len(robot.lines),
+                )
 
             async def play(pcm: bytes) -> float:
                 return await page.evaluate(
@@ -240,6 +284,9 @@ async def call_cloudflare(robot: Robot, *, page_url: str) -> Result:
             try:
                 return await robot.run(play, connected)
             finally:
-                await page.click("#stop")
+                if await page.is_enabled(
+                    "#stop"
+                ):  # the page hangs up by itself on errors
+                    await page.click("#stop")
         finally:
             await browser.close()

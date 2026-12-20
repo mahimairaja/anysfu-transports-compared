@@ -9,6 +9,7 @@ The file is imported (so its ``if __name__ == "__main__"`` block does not run) a
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -21,10 +22,13 @@ def load_server(path: str | Path) -> AgentServer:
     """Import an agent file and return its AgentServer (the module-level one)."""
     path = Path(path).resolve()
     sys.path.insert(0, str(path.parent))  # so the agent's own imports work
-    spec = importlib.util.spec_from_file_location("bench_agent", path)
+    # import it under its own name, so LiveKit's job processes (spawned, not forked) can
+    # import it again to find the entrypoint and prewarm functions
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"can't import {path}")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[path.stem] = module
     spec.loader.exec_module(module)
     servers = [v for v in vars(module).values() if isinstance(v, AgentServer)]
     if len(servers) != 1:
@@ -62,4 +66,14 @@ if __name__ == "__main__":
         raise SystemExit(
             "usage: python serve_agent.py path/to/agent.py livekit|cloudflare|daily"
         )
-    run(load_server(sys.argv[1]), sys.argv[2])
+    server = load_server(
+        sys.argv[1]
+    )  # the agent file may load a .env with phone settings
+    if os.environ.get("BENCH_NO_PHONE"):
+        for key in [
+            k
+            for k in os.environ
+            if k.startswith(("CF_SIP_", "DAILY_PHONE_", "TWILIO_"))
+        ]:
+            del os.environ[key]
+    run(server, sys.argv[2])

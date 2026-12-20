@@ -31,6 +31,7 @@ from robot import Robot, script_audio
 from serve_agent import TRANSPORTS, agent_name, load_server
 
 RESULTS = Path(__file__).with_name("results.jsonl")
+PHONE_PREFIXES = ("CF_SIP_", "DAILY_PHONE_", "TWILIO_")
 NEEDS = {
     "livekit": ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"],
     "cloudflare": ["CF_APP_ID", "CF_APP_SECRET"],
@@ -52,7 +53,10 @@ def summarize(rows: list[dict]) -> dict[str, dict]:
         rs = [r for r in rows if r["transport"] == t]
         if not rs:
             continue
-        heard = [h for r in rs for h in r["heard_ms"]]
+        all_heard = [h for r in rs for h in r["heard_ms"]]
+        # below zero: the agent was already talking when the robot's line ended (it kept
+        # going after a pause, or talked over the robot); counted, but not a delay
+        heard = [h for h in all_heard if h >= 0]
         setups = [r["setup_ms"] for r in rs if r["setup_ms"] is not None]
         said = sum(len(r["heard_ms"]) + r["missed"] for r in rs)
         out[t] = {
@@ -60,7 +64,8 @@ def summarize(rows: list[dict]) -> dict[str, dict]:
             "setup_p50_ms": percentile(setups, 0.5),
             "heard_p50_ms": percentile(heard, 0.5),
             "heard_p95_ms": percentile(heard, 0.95),
-            "answered": f"{len(heard)}/{said}",
+            "answered": f"{len(all_heard)}/{said}",
+            "overlaps": len(all_heard) - len(heard),
             "errors": sum(1 for r in rs if r.get("error")),
         }
     return out
@@ -72,13 +77,13 @@ def table(summary: dict[str, dict]) -> str:
 
     header = (
         f"{'transport':<12}{'runs':>5}{'setup ms':>10}{'heard p50':>11}{'heard p95':>11}"
-        f"{'answered':>10}{'errors':>8}"
+        f"{'answered':>10}{'overlaps':>10}{'errors':>8}"
     )
     lines = [header]
     for t, s in summary.items():
         lines.append(
             f"{t:<12}{s['runs']:>5}{f(s['setup_p50_ms']):>10}{f(s['heard_p50_ms']):>11}"
-            f"{f(s['heard_p95_ms']):>11}{s['answered']:>10}{s['errors']:>8}"
+            f"{f(s['heard_p95_ms']):>11}{s['answered']:>10}{s['overlaps']:>10}{s['errors']:>8}"
         )
     return "\n".join(lines)
 
@@ -92,10 +97,20 @@ class Agent:
 
     def __enter__(self) -> Agent:  # noqa: PYI034
         here = Path(__file__).with_name("serve_agent.py")
-        log = open(RESULTS.with_name(f".bench/agent-{self.transport}.log"), "w")
+        log = open(RESULTS.parent / ".bench" / f"agent-{self.transport}.log", "w")
         self.proc = subprocess.Popen(
             [sys.executable, str(here), self.path, self.transport],
-            env={**os.environ, **self.env},
+            # without the phone settings, so a benchmark never repoints a phone number's
+            # SIP webhook (Cloudflare) or answers calls (Daily)
+            env={
+                **{
+                    k: v
+                    for k, v in os.environ.items()
+                    if not k.startswith(PHONE_PREFIXES)
+                },
+                **self.env,
+                "BENCH_NO_PHONE": "1",
+            },
             stdout=log,
             stderr=subprocess.STDOUT,
         )
@@ -130,6 +145,21 @@ async def run_transport(
         env["PORT"] = str(args.port)
 
     async def one() -> dict:
+        try:
+            return await call()
+        except Exception as e:  # noqa: BLE001  # one failed call is a result, not the end of the run
+            return {
+                "mode": "bench",
+                "transport": transport,
+                "agent": Path(args.agent).name,
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "setup_ms": None,
+                "heard_ms": [],
+                "missed": len(lines),
+                "error": repr(e)[:200],
+            }
+
+    async def call() -> dict:
         robot = Robot(lines)
         if transport == "livekit":
             res = await call_livekit(robot, agent_name=name)
@@ -202,8 +232,13 @@ async def main() -> None:
     RESULTS.with_name(".bench").mkdir(exist_ok=True)
     lines = await script_audio()
     rows = []
-    for t in transports:
-        rows += await run_transport(args, t, lines)
+    try:
+        for t in transports:
+            rows += await run_transport(args, t, lines)
+    finally:
+        from callers import daily_deinit
+
+        daily_deinit()
     print()
     print(table(summarize(rows)))
 
