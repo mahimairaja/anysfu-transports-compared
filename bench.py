@@ -206,18 +206,18 @@ class Agent:
         except psutil.Error:
             return []
 
-    def cpu_s(self) -> float:
-        """CPU seconds used so far by the agent and its job processes."""
+    def cpu_by_pid(self) -> dict[int, float]:
+        """CPU seconds used so far by the agent and each of its job processes."""
         import psutil
 
-        total = 0.0
+        out = {}
         for p in self._tree():
             try:
                 t = p.cpu_times()
-                total += t.user + t.system
+                out[p.pid] = t.user + t.system
             except psutil.Error:
                 pass
-        return total
+        return out
 
     def rss_mb(self) -> float:
         import psutil
@@ -281,13 +281,15 @@ async def run_transport(
             row.update(t_start=round(t_start, 2), t_end=round(time.time(), 2))
             return row
         log_at = len(agent.log_text())
-        cpu0, t0 = agent.cpu_s(), time.monotonic()
+        base, t0 = agent.cpu_by_pid(), time.monotonic()
+        last = dict(base)  # a job process that exits keeps the CPU we last saw it use
         peak = 0.0
 
         async def sample() -> None:
             nonlocal peak
             while True:
                 peak = max(peak, agent.rss_mb())
+                last.update(agent.cpu_by_pid())
                 await asyncio.sleep(0.5)
 
         sampler = asyncio.create_task(sample())
@@ -296,8 +298,9 @@ async def run_transport(
         finally:
             sampler.cancel()
         await asyncio.sleep(2)  # let the agent finish the call and log its stats
+        last.update(agent.cpu_by_pid())
         call_s = time.monotonic() - t0
-        cpu = agent.cpu_s() - cpu0
+        cpu = sum(v - base.get(pid, 0.0) for pid, v in last.items())
         row.update(
             call_s=round(call_s, 1),
             cpu_s=round(cpu, 2),
