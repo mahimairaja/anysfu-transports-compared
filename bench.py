@@ -402,7 +402,12 @@ async def main() -> None:
             raise SystemExit(
                 f"unknown transport {t!r}; pick from {', '.join(TRANSPORTS)}"
             )
-        missing = [k for k in [*NEEDS[t], "OPENAI_API_KEY"] if not os.environ.get(k)]
+        model_keys = (
+            ["OPENAI_API_KEY"]
+            if os.environ.get("MODELS") == "openai"
+            else ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"]  # LiveKit Inference
+        )
+        missing = [k for k in [*NEEDS[t], *model_keys] if not os.environ.get(k)]
         if missing:
             raise SystemExit(f"{t}: set {', '.join(missing)} in .env")
     load_server(args.agent)  # fail early on a bad file

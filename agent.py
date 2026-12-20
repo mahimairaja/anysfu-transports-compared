@@ -10,11 +10,20 @@ delay after each of your turns until you heard the agent (LiveKit Agents' e2e_la
 
 import asyncio
 import json
+import os
 import sys
 import time
 
 from dotenv import load_dotenv
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, cli
+from livekit.agents import (
+    Agent,
+    AgentServer,
+    AgentSession,
+    JobContext,
+    JobProcess,
+    cli,
+    inference,
+)
 from livekit.plugins import openai, silero
 
 load_dotenv()
@@ -69,6 +78,29 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
+# The same models on every transport, so only the transport differs. MODELS=inference
+# (the default) uses LiveKit Inference with the LiveKit Cloud project's key; MODELS=openai
+# uses the OpenAI plugins with OPENAI_API_KEY.
+MODELS = os.environ.get("MODELS", "inference")
+STT_MODEL = os.environ.get("STT_MODEL", "deepgram/nova-3")
+LLM_MODEL = os.environ.get("LLM_MODEL", "openai/gpt-4.1-mini")
+TTS_MODEL = os.environ.get("TTS_MODEL", "cartesia/sonic-3")
+
+
+def models() -> dict:
+    if MODELS == "openai":
+        return {
+            "stt": openai.STT(model="gpt-4o-mini-transcribe"),
+            "llm": openai.LLM(model="gpt-4.1-mini"),
+            "tts": openai.TTS(model="gpt-4o-mini-tts", voice="ash"),
+        }
+    return {
+        "stt": inference.STT(STT_MODEL, language="en"),
+        "llm": inference.LLM(LLM_MODEL),
+        "tts": inference.TTS(TTS_MODEL),
+    }
+
+
 server = AgentServer()
 server.setup_fnc = prewarm
 
@@ -76,9 +108,7 @@ server.setup_fnc = prewarm
 @server.rtc_session(agent_name="compared")
 async def entry(ctx: JobContext) -> None:
     session = AgentSession(
-        stt=openai.STT(model="gpt-4o-mini-transcribe"),
-        llm=openai.LLM(model="gpt-4.1-mini"),
-        tts=openai.TTS(model="gpt-4o-mini-tts", voice="ash"),
+        **models(),
         vad=ctx.proc.userdata["vad"],
     )
     measure(session)
@@ -89,8 +119,10 @@ async def entry(ctx: JobContext) -> None:
 
 if __name__ == "__main__":
     TRANSPORT = sys.argv.pop(1) if len(sys.argv) > 1 else ""
-    if TRANSPORT not in ("livekit", "cloudflare", "daily"):
-        sys.exit("usage: uv run agent.py livekit|cloudflare|daily [args]")
+    if TRANSPORT not in ("livekit", "cloudflare", "cloudflare-webrtc", "daily"):
+        sys.exit(
+            "usage: uv run agent.py livekit|cloudflare|cloudflare-webrtc|daily [args]"
+        )
     if TRANSPORT == "livekit":
         cli.run_app(server)
     elif TRANSPORT == "cloudflare":
