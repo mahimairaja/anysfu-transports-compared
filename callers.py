@@ -288,5 +288,9 @@ async def call_cloudflare(robot: Robot, *, page_url: str) -> Result:
                     "#stop"
                 ):  # the page hangs up by itself on errors
                     await page.click("#stop")
+                    # let the page finish hanging up (it tells the server) before closing
+                    await page.wait_for_function(
+                        "!document.querySelector('#start').disabled", timeout=10000
+                    )
         finally:
             await browser.close()

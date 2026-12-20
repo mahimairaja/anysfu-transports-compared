@@ -1,0 +1,9 @@
+# Never copy keys, environments or results into the image.
+**/.env
+**/.env.*
+**/.venv
+**/.bench
+**/node_modules
+**/.git
+**/site
+**/results.*

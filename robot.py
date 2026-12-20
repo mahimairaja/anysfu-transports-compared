@@ -33,6 +33,7 @@ SCRIPT = [
     "Thanks, that's all. Goodbye.",
 ]
 
+GAP_S = 0.3
 CACHE = Path(__file__).with_name(".bench") / "lines"
 
 
@@ -52,6 +53,9 @@ class Result:
     )
     heard_ms: list[int] = field(default_factory=list)  # one per answered line
     missed: int = 0  # lines the agent never answered
+    # quiet stretches of GAP_S or more inside one agent utterance (shorter than the
+    # silence that ends it): lost audio the receiver concealed, or speech that came late
+    gaps: int = 0
     error: str = ""
 
     def as_dict(self) -> dict:
@@ -59,6 +63,7 @@ class Result:
             "setup_ms": self.setup_ms,
             "heard_ms": self.heard_ms,
             "missed": self.missed,
+            "gaps": self.gaps,
             "error": self.error,
         }
 
@@ -84,6 +89,7 @@ class Robot:
         self._starts: list[float] = []  # when each agent utterance began
         self._audio = asyncio.Event()  # an utterance began
         self._done = asyncio.Event()  # an utterance ended (SILENCE_S of quiet)
+        self.gaps = 0
 
     def on_audio(self, pcm: bytes, t: float) -> None:
         """Agent audio arrived at time ``t`` (same clock as ``play`` returns)."""
@@ -94,6 +100,8 @@ class Robot:
                 self._speaking = True
                 self._starts.append(t)
                 self._audio.set()
+            elif self._quiet_since is not None and t - self._quiet_since >= GAP_S:
+                self.gaps += 1
             self._quiet_since = None
         elif self._speaking:
             self._quiet_since = self._quiet_since or t
@@ -131,6 +139,7 @@ class Robot:
                 await asyncio.wait_for(self._done.wait(), 30)
             except asyncio.TimeoutError:
                 pass
+        res.gaps = self.gaps
         return res
 
 

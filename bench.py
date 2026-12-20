@@ -11,6 +11,13 @@ table is printed at the end:
 - setup: from the robot joining to the agent's greeting
 - heard p50/p95: from the end of each robot line to the first agent audio it hears
 - answered: lines the agent answered, out of lines said
+- drop-outs: unanswered lines, quiet gaps of 300 ms or more inside an agent utterance
+  (heard by the robot), and lost packets or late frames the transport reported
+- cpu s/min: CPU seconds the agent process (and its job processes) used per call minute
+- peak MB: the agent process tree's peak memory during a call
+
+Every call is also a row in results.csv. Transports: livekit, cloudflare (Cloudflare's
+WebSocket adapters), cloudflare-webrtc (the agent as a WebRTC peer of the SFU), daily.
 """
 
 from __future__ import annotations
@@ -31,10 +38,29 @@ from robot import Robot, script_audio
 from serve_agent import TRANSPORTS, agent_name, load_server
 
 RESULTS = Path(__file__).with_name("results.jsonl")
+CSV = Path(__file__).with_name("results.csv")
+CSV_FIELDS = [
+    "at",
+    "transport",
+    "agent",
+    "setup_ms",
+    "heard_ms",
+    "answered",
+    "missed",
+    "gaps",
+    "lost_packets",
+    "late_frames",
+    "call_s",
+    "cpu_s",
+    "cpu_s_per_min",
+    "rss_peak_mb",
+    "error",
+]
 PHONE_PREFIXES = ("CF_SIP_", "DAILY_PHONE_", "TWILIO_")
 NEEDS = {
     "livekit": ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"],
     "cloudflare": ["CF_APP_ID", "CF_APP_SECRET"],
+    "cloudflare-webrtc": ["CF_APP_ID", "CF_APP_SECRET"],
     "daily": ["DAILY_API_KEY"],
 }
 
@@ -67,6 +93,18 @@ def summarize(rows: list[dict]) -> dict[str, dict]:
             "answered": f"{len(all_heard)}/{said}",
             "overlaps": len(all_heard) - len(heard),
             "errors": sum(1 for r in rs if r.get("error")),
+            "dropouts": sum(
+                r["missed"]
+                + r.get("gaps", 0)
+                + (r.get("lost_packets") or 0)
+                + (r.get("late_frames") or 0)
+                for r in rs
+            ),
+            "cpu_s_per_min": percentile(
+                [r["cpu_s_per_min"] for r in rs if r.get("cpu_s_per_min") is not None],
+                0.5,
+            ),
+            "rss_peak_mb": max((r.get("rss_peak_mb") or 0 for r in rs), default=None),
         }
     return out
 
@@ -75,17 +113,60 @@ def table(summary: dict[str, dict]) -> str:
     def f(v: float | None) -> str:
         return "-" if v is None else f"{v:.0f}"
 
+    def g(v: float | None) -> str:
+        return "-" if v is None else f"{v:.1f}"
+
     header = (
-        f"{'transport':<12}{'runs':>5}{'setup ms':>10}{'heard p50':>11}{'heard p95':>11}"
-        f"{'answered':>10}{'overlaps':>10}{'errors':>8}"
+        f"{'transport':<18}{'runs':>5}{'setup ms':>10}{'heard p50':>11}{'heard p95':>11}"
+        f"{'answered':>10}{'overlaps':>10}{'drop-outs':>11}{'cpu s/min':>11}{'peak MB':>9}"
+        f"{'errors':>8}"
     )
     lines = [header]
     for t, s in summary.items():
         lines.append(
-            f"{t:<12}{s['runs']:>5}{f(s['setup_p50_ms']):>10}{f(s['heard_p50_ms']):>11}"
-            f"{f(s['heard_p95_ms']):>11}{s['answered']:>10}{s['overlaps']:>10}{s['errors']:>8}"
+            f"{t:<18}{s['runs']:>5}{f(s['setup_p50_ms']):>10}{f(s['heard_p50_ms']):>11}"
+            f"{f(s['heard_p95_ms']):>11}{s['answered']:>10}{s['overlaps']:>10}"
+            f"{s['dropouts']:>11}{g(s['cpu_s_per_min']):>11}{f(s['rss_peak_mb']):>9}"
+            f"{s['errors']:>8}"
         )
     return "\n".join(lines)
+
+
+def transport_drops(log: str) -> dict:
+    """Lost packets and late frames the transport reported for the call in ``log``.
+
+    livekit-any-sfu transports log ``ended, stats {...}`` per call; LiveKit itself logs no
+    such line, so these stay empty for it.
+    """
+    for line in reversed(log.splitlines()):
+        if "ended, stats " in line:
+            try:
+                st = json.loads(line.split("ended, stats ", 1)[1])
+            except ValueError:
+                break
+            return {
+                "lost_packets": st.get("inbound", {}).get("missing_packets"),
+                "late_frames": st.get("outbound", {}).get("late_frames"),
+            }
+    return {"lost_packets": None, "late_frames": None}
+
+
+def write_csv(row: dict) -> None:
+    import csv
+
+    new = not CSV.exists()
+    with CSV.open("a", newline="") as fh:
+        w = csv.DictWriter(fh, CSV_FIELDS, extrasaction="ignore")
+        if new:
+            w.writeheader()
+        said = len(row["heard_ms"]) + row["missed"]
+        w.writerow(
+            {
+                **row,
+                "heard_ms": " ".join(str(h) for h in row["heard_ms"]),
+                "answered": f"{len(row['heard_ms'])}/{said}",
+            }
+        )
 
 
 class Agent:
@@ -116,6 +197,44 @@ class Agent:
         )
         return self
 
+    def _tree(self) -> list:
+        import psutil
+
+        try:
+            p = psutil.Process(self.proc.pid)
+            return [p, *p.children(recursive=True)]
+        except psutil.Error:
+            return []
+
+    def cpu_s(self) -> float:
+        """CPU seconds used so far by the agent and its job processes."""
+        import psutil
+
+        total = 0.0
+        for p in self._tree():
+            try:
+                t = p.cpu_times()
+                total += t.user + t.system
+            except psutil.Error:
+                pass
+        return total
+
+    def rss_mb(self) -> float:
+        import psutil
+
+        total = 0
+        for p in self._tree():
+            try:
+                total += p.memory_info().rss
+            except psutil.Error:
+                pass
+        return total / 2**20
+
+    def log_text(self) -> str:
+        return (RESULTS.parent / ".bench" / f"agent-{self.transport}.log").read_text(
+            errors="replace"
+        )
+
     def __exit__(self, *_: object) -> None:
         if self.proc and self.proc.poll() is None:
             self.proc.send_signal(signal.SIGINT)
@@ -123,6 +242,16 @@ class Agent:
                 self.proc.wait(30)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+
+
+class RemoteAgent:
+    """The agent is already running on another machine (``--remote``)."""
+
+    def __enter__(self) -> RemoteAgent:  # noqa: PYI034
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
 
 
 async def run_transport(
@@ -141,10 +270,44 @@ async def run_transport(
         daily_room = await rest.create_room(ttl_s=3600)
         token = await rest.meeting_token(daily_room.name, user_name="robot")
         env["DAILY_ROOM_URL"] = daily_room.url
-    if transport == "cloudflare":
+    if transport.startswith("cloudflare"):
         env["PORT"] = str(args.port)
 
     async def one() -> dict:
+        """One call, with the agent process's CPU and peak memory while it ran."""
+        if args.remote:  # the agent runs elsewhere: deploy/join_metrics.py adds these
+            t_start = time.time()
+            row = await call_or_error()
+            row.update(t_start=round(t_start, 2), t_end=round(time.time(), 2))
+            return row
+        log_at = len(agent.log_text())
+        cpu0, t0 = agent.cpu_s(), time.monotonic()
+        peak = 0.0
+
+        async def sample() -> None:
+            nonlocal peak
+            while True:
+                peak = max(peak, agent.rss_mb())
+                await asyncio.sleep(0.5)
+
+        sampler = asyncio.create_task(sample())
+        try:
+            row = await call_or_error()
+        finally:
+            sampler.cancel()
+        await asyncio.sleep(2)  # let the agent finish the call and log its stats
+        call_s = time.monotonic() - t0
+        cpu = agent.cpu_s() - cpu0
+        row.update(
+            call_s=round(call_s, 1),
+            cpu_s=round(cpu, 2),
+            cpu_s_per_min=round(cpu / call_s * 60, 2),
+            rss_peak_mb=round(peak, 1),
+            **transport_drops(agent.log_text()[log_at:]),
+        )
+        return row
+
+    async def call_or_error() -> dict:
         try:
             return await call()
         except Exception as e:  # noqa: BLE001  # one failed call is a result, not the end of the run
@@ -165,10 +328,13 @@ async def run_transport(
             res = await call_livekit(robot, agent_name=name)
         elif transport == "daily":
             res = await call_daily(robot, room_url=daily_room.url, token=token)
-        else:
-            res = await call_cloudflare(
-                robot, page_url=f"http://localhost:{args.port}/"
+        else:  # cloudflare, cloudflare-webrtc: the same test page
+            page = (
+                (args.remote.rstrip("/") + "/")
+                if args.remote
+                else f"http://localhost:{args.port}/"
             )
+            res = await call_cloudflare(robot, page_url=page)
         return {
             "mode": "bench",
             "transport": transport,
@@ -179,10 +345,11 @@ async def run_transport(
 
     rows = []
     try:
-        with Agent(args.agent, transport, env):
-            await asyncio.sleep(
-                args.startup_s
-            )  # let it register, join or open its tunnel
+        with (
+            RemoteAgent() if args.remote else Agent(args.agent, transport, env)
+        ) as agent:
+            if not args.remote:  # let it register, join or open its tunnel
+                await asyncio.sleep(args.startup_s)
             print(f"{transport}: warm-up call", flush=True)
             await one()
             for n in range(args.runs):
@@ -190,6 +357,7 @@ async def run_transport(
                 rows.append(row)
                 with RESULTS.open("a") as fh:
                     fh.write(json.dumps(row) + "\n")
+                write_csv(row)
                 print(
                     f"{transport}: run {n + 1}/{args.runs} {row['heard_ms']} {row['error']}",
                     flush=True,
@@ -217,6 +385,12 @@ async def main() -> None:
     ap.add_argument("--port", type=int, default=8080, help="Cloudflare test page port")
     ap.add_argument("--startup-s", type=float, default=15.0)
     ap.add_argument("--gap-s", type=float, default=3.0)
+    ap.add_argument(
+        "--remote",
+        default="",
+        help="the agent already runs elsewhere (deploy/run.sh): its https URL, for the "
+        "Cloudflare test page; one transport per run",
+    )
     args = ap.parse_args()
 
     transports = [t.strip() for t in args.transports.split(",") if t.strip()]

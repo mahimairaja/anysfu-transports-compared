@@ -3,3 +3,4 @@
 __pycache__/
 results.jsonl
 .bench/
+results.csv

@@ -1,0 +1,23 @@
+services:
+  agent:
+    build:
+      context: ../..            # the folder holding both repos
+      dockerfile: anysfu-transports-compared/deploy/Dockerfile
+    env_file: ../.env           # keys, on the server only; not in the image
+    environment:
+      TRANSPORT: ${TRANSPORT:-livekit}
+      PUBLIC_URL: https://${BENCH_HOST}
+      PORT: "8080"
+    network_mode: host          # aiortc picks UDP ports for WebRTC; no NAT in between
+    volumes:
+      - ../.bench:/bench/.bench # metrics and logs come back from here
+  caddy:
+    image: caddy:2.10
+    network_mode: host
+    environment:
+      BENCH_HOST: ${BENCH_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+volumes:
+  caddy-data:

@@ -5,7 +5,8 @@ description = "One LiveKit voice agent on LiveKit, Cloudflare and Daily, with th
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
-    "livekit-any-sfu[cloudflare,daily]==0.4.0",
+    "livekit-any-sfu[cloudflare,daily,webrtc]",
+    "psutil==7.1.3",
     "livekit-agents==1.9.2",
     "livekit-plugins-openai==1.9.2",
     "livekit-plugins-silero==1.9.2",
@@ -15,6 +16,11 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+# SPIKE, local only: the cloudflare-webrtc transport lives on livekit-any-sfu's
+# spike/cloudflare-webrtc branch. Remove this before publishing.
+[tool.uv.sources]
+livekit-any-sfu = { path = "../livekit-any-sfu", editable = true }
 
 [dependency-groups]
 dev = [

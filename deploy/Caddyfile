@@ -1,0 +1,5 @@
+# TLS straight on the server: Cloudflare's WebSocket adapters dial wss://{$BENCH_HOST},
+# and the robot's browser needs https for the microphone. No tunnel, so no extra hop.
+{$BENCH_HOST} {
+	reverse_proxy localhost:8080
+}

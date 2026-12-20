@@ -62,3 +62,50 @@ def test_load_needs_one_server(tmp_path: Path) -> None:
         assert "AgentServer" in str(e)
     else:
         raise AssertionError("expected SystemExit")
+
+
+def test_transport_drops_and_csv(tmp_path, monkeypatch) -> None:
+    import csv
+
+    import bench
+
+    log = (
+        "noise\n"
+        'x INFO call 1: ended, stats {"inbound": {"missing_packets": 3}, '
+        '"outbound": {"late_frames": 2}}\n'
+    )
+    assert bench.transport_drops(log) == {"lost_packets": 3, "late_frames": 2}
+    assert bench.transport_drops("no stats here") == {
+        "lost_packets": None,
+        "late_frames": None,
+    }
+
+    monkeypatch.setattr(bench, "CSV", tmp_path / "r.csv")
+    row = {
+        "at": "now",
+        "transport": "cloudflare-webrtc",
+        "agent": "agent.py",
+        "setup_ms": 900,
+        "heard_ms": [800, 1000],
+        "missed": 1,
+        "gaps": 2,
+        "lost_packets": 3,
+        "late_frames": 0,
+        "call_s": 60.0,
+        "cpu_s": 6.0,
+        "cpu_s_per_min": 6.0,
+        "rss_peak_mb": 300.0,
+        "error": "",
+    }
+    bench.write_csv(row)
+    bench.write_csv(row)
+    rows = list(csv.DictReader((tmp_path / "r.csv").open()))
+    assert (
+        len(rows) == 2
+        and rows[0]["answered"] == "2/3"
+        and rows[0]["heard_ms"] == "800 1000"
+    )
+
+    s = summarize([row])["cloudflare-webrtc"]
+    assert (s["dropouts"], s["cpu_s_per_min"], s["rss_peak_mb"]) == (6, 6.0, 300.0)
+    assert "cloudflare-webrtc" in table({"cloudflare-webrtc": s})

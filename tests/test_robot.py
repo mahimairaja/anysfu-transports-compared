@@ -84,3 +84,15 @@ def test_no_greeting() -> None:
     res = asyncio.run(go())
     assert res.error == "no greeting"
     assert res.missed == 1
+
+
+def test_gaps_inside_an_utterance() -> None:
+    robot = Robot([b"a"], silence_s=0.7)
+    loud, quiet = LOUD, QUIET
+    t = 0.0
+    for pcm, n in ((loud, 10), (quiet, 5), (loud, 10), (quiet, 20), (loud, 5)):
+        for _ in range(n):
+            robot.on_audio(pcm, t)
+            t += 0.02
+    # 5 quiet frames (100 ms) is a pause, 20 (400 ms) is a gap
+    assert robot.gaps == 1

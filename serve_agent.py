@@ -15,7 +15,7 @@ from pathlib import Path
 
 from livekit.agents import AgentServer
 
-TRANSPORTS = ("livekit", "cloudflare", "daily")
+TRANSPORTS = ("livekit", "cloudflare", "cloudflare-webrtc", "daily")
 
 
 def load_server(path: str | Path) -> AgentServer:
@@ -47,9 +47,14 @@ def run(server: AgentServer, transport: str) -> None:
 
         sys.argv = [sys.argv[0], "start"]
         cli.run_app(server)
-    elif transport == "cloudflare":
+    elif transport in ("cloudflare", "cloudflare-webrtc"):
         from livekit_any_sfu.transports import cloudflare
 
+        # cloudflare: Cloudflare's WebSocket adapters. cloudflare-webrtc: the agent is a
+        # WebRTC peer of the SFU itself (livekit-any-sfu's experimental CF_TRANSPORT=webrtc)
+        os.environ["CF_TRANSPORT"] = (
+            "webrtc" if transport == "cloudflare-webrtc" else "ws"
+        )
         sys.argv = [sys.argv[0]]
         cloudflare.run_app(server)
     elif transport == "daily":
@@ -64,7 +69,7 @@ def run(server: AgentServer, transport: str) -> None:
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit(
-            "usage: python serve_agent.py path/to/agent.py livekit|cloudflare|daily"
+            "usage: python serve_agent.py path/to/agent.py livekit|cloudflare|cloudflare-webrtc|daily"
         )
     server = load_server(
         sys.argv[1]
