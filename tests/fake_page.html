@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Stands in for the Cloudflare test page: the "agent" is a WebRTC loopback that greets
+     with a tone, then answers each robot line by echoing it 300 ms later. -->
+<button id="start">Start</button><button id="stop" disabled>Stop</button>
+<audio id="agent" autoplay></audio>
+<script>
+let pcs = [];
+document.getElementById("start").onclick = async () => {
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const ctx = new AudioContext();
+  const out = ctx.createMediaStreamDestination();
+  const delay = ctx.createDelay(1); delay.delayTime.value = 0.3;
+  ctx.createMediaStreamSource(mic).connect(delay).connect(out);
+  const osc = ctx.createOscillator(); const g = ctx.createGain();
+  osc.connect(g).connect(out); g.gain.value = 0.5; osc.start(); osc.stop(ctx.currentTime + 0.4);
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  pcs = [a, b];
+  a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate);
+  b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+  b.ontrack = (e) => { document.getElementById("agent").srcObject = new MediaStream([e.track]); };
+  a.addTrack(out.stream.getAudioTracks()[0], out.stream);
+  await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+  document.getElementById("stop").disabled = false;
+};
+document.getElementById("stop").onclick = () => pcs.forEach((p) => p.close());
+</script>

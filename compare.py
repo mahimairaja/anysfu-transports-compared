@@ -34,6 +34,10 @@ def main() -> None:
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             row = json.loads(line)
+            if (
+                row.get("mode") == "bench"
+            ):  # bench.py's robot calls, summarized by bench.py
+                continue
             calls[row["transport"]].append(row)
 
     print(

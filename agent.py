@@ -19,9 +19,9 @@ from livekit.plugins import openai, silero
 
 load_dotenv()
 
-TRANSPORT = sys.argv.pop(1) if len(sys.argv) > 1 else ""
-if TRANSPORT not in ("livekit", "cloudflare", "daily"):
-    sys.exit("usage: uv run agent.py livekit|cloudflare|daily [args]")
+TRANSPORT = (
+    ""  # set when run as `uv run agent.py <transport>`; bench.py imports this file
+)
 
 
 class Assistant(Agent):
@@ -54,6 +54,8 @@ def measure(session: AgentSession) -> None:
 
     @session.on("close")
     def _on_close(_ev) -> None:
+        if not TRANSPORT:  # benchmarked by bench.py, which records its own results
+            return
         row = {
             "transport": TRANSPORT,
             "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -86,6 +88,9 @@ async def entry(ctx: JobContext) -> None:
 
 
 if __name__ == "__main__":
+    TRANSPORT = sys.argv.pop(1) if len(sys.argv) > 1 else ""
+    if TRANSPORT not in ("livekit", "cloudflare", "daily"):
+        sys.exit("usage: uv run agent.py livekit|cloudflare|daily [args]")
     if TRANSPORT == "livekit":
         cli.run_app(server)
     elif TRANSPORT == "cloudflare":
