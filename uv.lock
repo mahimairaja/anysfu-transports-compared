@@ -327,7 +327,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "livekit-agents", specifier = "==1.9.2" },
-    { name = "livekit-any-sfu", extras = ["cloudflare", "daily", "webrtc"], editable = "../livekit-any-sfu" },
+    { name = "livekit-any-sfu", extras = ["daily", "webrtc"], git = "https://github.com/shipvoicekit/livekit-any-sfu?rev=9c699e699a7bb13858e70977c576891a4eb98fd5" },
     { name = "livekit-plugins-openai", specifier = "==1.9.2" },
     { name = "livekit-plugins-silero", specifier = "==1.9.2" },
     { name = "playwright", specifier = "==1.66.1" },
@@ -1712,7 +1712,8 @@ images = [
 
 [[package]]
 name = "livekit-any-sfu"
-source = { editable = "../livekit-any-sfu" }
+version = "0.4.0"
+source = { git = "https://github.com/shipvoicekit/livekit-any-sfu?rev=9c699e699a7bb13858e70977c576891a4eb98fd5#9c699e699a7bb13858e70977c576891a4eb98fd5" }
 dependencies = [
     { name = "aiohttp" },
     { name = "livekit-agents" },
@@ -1732,29 +1733,6 @@ webrtc = [
     { name = "google-crc32c", marker = "python_full_version >= '3.12'" },
     { name = "pyee", marker = "python_full_version >= '3.12'" },
     { name = "pylibsrtp", marker = "python_full_version >= '3.12'" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = ">=3.10" },
-    { name = "aioice", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==0.15.1" },
-    { name = "aiortc", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==1.17.2" },
-    { name = "av", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==19.1.0" },
-    { name = "daily-python", marker = "extra == 'daily'", specifier = "==0.40.0" },
-    { name = "google-crc32c", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==1.9.1" },
-    { name = "livekit-agents", specifier = ">=1.9.2,<1.10" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "pyee", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==16.1.1" },
-    { name = "pylibsrtp", marker = "python_full_version >= '3.12' and extra == 'webrtc'", specifier = "==1.2.0" },
-]
-provides-extras = ["daily", "webrtc"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = "==9.2.0" },
-    { name = "pytest-asyncio", specifier = "==1.5.0" },
-    { name = "pytest-timeout", specifier = "==2.4.0" },
-    { name = "ruff", specifier = "==0.17.7" },
 ]
 
 [[package]]

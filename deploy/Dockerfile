@@ -7,14 +7,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
 
 WORKDIR /bench
-# livekit-any-sfu from the spike branch, next to this repo (see run.sh)
-COPY livekit-any-sfu /livekit-any-sfu
-COPY anysfu-transports-compared/pyproject.toml anysfu-transports-compared/uv.lock ./
-RUN sed -i 's#path = "../livekit-any-sfu"#path = "/livekit-any-sfu"#' pyproject.toml \
-    && uv sync --no-dev --frozen --no-install-project 2>/dev/null || uv sync --no-dev
-COPY anysfu-transports-compared/ ./
-RUN sed -i 's#path = "../livekit-any-sfu"#path = "/livekit-any-sfu"#' pyproject.toml \
-    && uv sync --no-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+# livekit-any-sfu comes from the commit pinned in pyproject.toml
+COPY pyproject.toml uv.lock ./
+RUN uv sync --no-dev --frozen --no-install-project
+COPY . ./
+RUN uv sync --no-dev --frozen \
     && uv run python -c "from livekit.plugins import silero; silero.VAD.load()"
 
 ENV PYTHONUNBUFFERED=1

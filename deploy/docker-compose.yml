@@ -1,8 +1,8 @@
 services:
   agent:
     build:
-      context: ../..            # the folder holding both repos
-      dockerfile: anysfu-transports-compared/deploy/Dockerfile
+      context: ..
+      dockerfile: deploy/Dockerfile
     env_file: ../.env           # keys, on the server only; not in the image
     environment:
       TRANSPORT: ${TRANSPORT:-livekit}

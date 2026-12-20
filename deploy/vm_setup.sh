@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time setup on a fresh Ubuntu 24.04 server: uv, Caddy, Python deps for the bench.
-# Expects both repos at ~/livekit-any-sfu and ~/anysfu-transports-compared (rsync), and
+# Expects this repo at ~/anysfu-transports-compared (git clone or rsync), and
 # ~/anysfu-transports-compared/.env with the keys. Runs the agent natively (no Docker).
 set -euo pipefail
 sudo apt-get update -q && sudo apt-get install -yq curl ca-certificates >/dev/null
