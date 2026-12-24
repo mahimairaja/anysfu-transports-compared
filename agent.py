@@ -126,10 +126,10 @@ if __name__ == "__main__":
     if TRANSPORT == "livekit":
         cli.run_app(server)
     elif TRANSPORT == "cloudflare":
-        from livekit_any_sfu.transports import cloudflare
+        from shipvoice.anysfu.transports import cloudflare
 
         cloudflare.run_app(server)
     else:
-        from livekit_any_sfu.transports import daily
+        from shipvoice.anysfu.transports import daily
 
         daily.run_app(server)

@@ -48,17 +48,17 @@ def run(server: AgentServer, transport: str) -> None:
         sys.argv = [sys.argv[0], "start"]
         cli.run_app(server)
     elif transport in ("cloudflare", "cloudflare-webrtc"):
-        from livekit_any_sfu.transports import cloudflare
+        from shipvoice.anysfu.transports import cloudflare
 
         # cloudflare: Cloudflare's WebSocket adapters. cloudflare-webrtc: the agent is a
-        # WebRTC peer of the SFU itself (livekit-any-sfu's experimental CF_TRANSPORT=webrtc)
+        # WebRTC peer of the SFU itself (Any SFU's experimental CF_TRANSPORT=webrtc)
         os.environ["CF_TRANSPORT"] = (
             "webrtc" if transport == "cloudflare-webrtc" else "ws"
         )
         sys.argv = [sys.argv[0]]
         cloudflare.run_app(server)
     elif transport == "daily":
-        from livekit_any_sfu.transports import daily
+        from shipvoice.anysfu.transports import daily
 
         sys.argv = [sys.argv[0], "--keep-room"]  # bench.py made the room and deletes it
         daily.run_app(server)

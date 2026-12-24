@@ -3,9 +3,9 @@ name = "anysfu-transports-compared"
 version = "0.1.0"
 description = "One LiveKit voice agent on LiveKit, Cloudflare and Daily, with the delay you hear and the cost of each call"
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
-    "livekit-any-sfu[daily,webrtc]",
+    "shipvoice[anysfu]==0.8.0",
     "psutil==7.1.3",
     "livekit-agents==1.9.2",
     "livekit-plugins-openai==1.9.2",
@@ -16,11 +16,6 @@ dependencies = [
 
 [tool.uv]
 package = false
-
-# The cloudflare-webrtc transport (CF_TRANSPORT=webrtc) is on livekit-any-sfu main and not on
-# PyPI yet, so the bench pins the commit it was run against.
-[tool.uv.sources]
-livekit-any-sfu = { git = "https://github.com/shipvoicekit/livekit-any-sfu", rev = "9c699e699a7bb13858e70977c576891a4eb98fd5" }
 
 [dependency-groups]
 dev = [

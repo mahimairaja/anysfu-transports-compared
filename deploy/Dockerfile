@@ -8,7 +8,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
 
 WORKDIR /bench
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
-# livekit-any-sfu comes from the commit pinned in pyproject.toml
+# shipvoice comes from the version pinned in pyproject.toml
 COPY pyproject.toml uv.lock ./
 RUN uv sync --no-dev --frozen --no-install-project
 COPY . ./
