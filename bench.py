@@ -137,7 +137,7 @@ def table(summary: dict[str, dict]) -> str:
 def transport_drops(log: str) -> dict:
     """Lost packets and late frames the transport reported for the call in ``log``.
 
-    livekit-any-sfu transports log ``ended, stats {...}`` per call; LiveKit itself logs no
+    Any SFU transports log ``ended, stats {...}`` per call; LiveKit itself logs no
     such line, so these stay empty for it.
     """
     for line in reversed(log.splitlines()):
@@ -266,7 +266,7 @@ async def run_transport(
     daily_room = None
     rest = None
     if transport == "daily":
-        from livekit_any_sfu.transports.daily.api import DailyREST
+        from shipvoice.anysfu.transports.daily.api import DailyREST
 
         rest = DailyREST(os.environ["DAILY_API_KEY"])
         daily_room = await rest.create_room(ttl_s=3600)

@@ -5,15 +5,16 @@ Cloudflare Realtime SFU and Daily. I talk to it on each one and compare two numb
 I wait after I stop talking until I hear the agent, and what the media costs per call.
 
 The agent code is identical on all three. Only the last lines of [`agent.py`](agent.py) pick
-the transport, through [livekit-any-sfu](https://github.com/shipvoicekit/livekit-any-sfu).
+the transport, through [ShipVoice](https://github.com/shipvoicekit/shipvoice).
 Built from the
-[three transports idea](https://anysfu.shipvoice.dev/ideas/three-transports/).
+[three transports idea](https://docs.shipvoice.dev/ideas#three-transports).
 
 ## Results
 
 20 robot calls per transport (100 lines each) on December 20, 2026, from one AWS c7i.large
 (2 vCPU) in ca-central-1, with LiveKit Inference models (`deepgram/nova-3`,
 `openai/gpt-4.1-mini`, `cartesia/sonic-3`) and the caller on a laptop in Toronto.
+These calls ran on livekit-any-sfu at commit `9c699e6`, before it became part of ShipVoice.
 
 | Transport | Heard p50 | Heard p95 | Answered | Lost packets | Late frames | CPU s per call min | Peak MB |
 | --- | --- | --- | --- | --- | --- | --- | --- |
